@@ -35,7 +35,7 @@ def uninstall(home: Path) -> list:
             path.unlink()
             removed.append(path)
     data = p["grid", c.FONT_SIZE].parent
-    for shifted in data.glob("*-y*.png"):  # made by notebook.align
+    for shifted in data.glob("*.png"):  # sizes and shifts added by notebook.align
         shifted.unlink()
     if data.is_dir() and not any(data.iterdir()):
         data.rmdir()

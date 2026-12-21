@@ -1,8 +1,8 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 function engine(on: any, env: Record<string, string>) {
   const store = new Map<string, unknown>()
-  const calls = { profiles: [] as string[], themes: [] as unknown[], exitThemes: [] as string[], window: 'w1' }
+  const calls = { followed: '', looks: 0, shownSize: '', profiles: [] as string[], themes: [] as unknown[], exitThemes: [] as string[], window: 'w1' }
   on('env.get', (_: any, e: any) => ({ value: env[e.name] }))
   on('store.get', (_: any, e: any) => ({ value: store.get(e.key) }))
   on('store.set', (_: any, e: any) => ({ value: void store.set(e.key, e.value) }))
@@ -14,6 +14,13 @@ function engine(on: any, env: Record<string, string>) {
     if (e.argv[2] === 'notebook.window') {
       const stdout = JSON.stringify({ id: calls.window, profile: 'Hotkey', tty: 'ttys000' })
       return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (e.argv[3] === 'size') {
+      return { value: { exitCode: 0, stdout: calls.shownSize, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    if (e.argv[3] === 'follow') {
+      calls.looks += 1
+      return { value: { exitCode: 0, stdout: calls.followed, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[2] === 'notebook.theme') calls.exitThemes.push(e.argv[3])
     return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -39,6 +46,16 @@ test('size picks its own profile', async ($, on) => {
   await run($, '28')
   await run($, 'grid 20')
   expect(calls.profiles).toEqual(['Notebook Ruled 24', 'Notebook Grid 28', 'Notebook Grid'])
+})
+
+test('running it again keeps the text size', async ($, on) => {
+  const calls = engine(on, ITERM)
+  await run($, '')
+  calls.shownSize = '18' // Cmd - twice
+  await run($, '')
+  await run($, 'off')
+  await run($, 'ruled')
+  expect(calls.profiles).toEqual(['Notebook Grid', 'Notebook Grid 18', 'Hotkey', 'Notebook Ruled 18'])
 })
 
 test('off without on changes nothing', async ($, on) => {
@@ -107,4 +124,20 @@ test('the standard message is redrawn in the notebook', async ($, on) => {
   await run($, '')
   const view = await $.ui.mount(MESSAGE as any)
   expect(await view.find({ text: '❯' })).toBeDefined()
+})
+
+test('the paper follows Cmd +/- until the notebook is off', async ($, on) => {
+  const clock = mock.clock(on)
+  const calls = engine(on, ITERM)
+  await run($, '')
+  calls.followed = JSON.stringify({ grid: '30x1380', size: 18, changed: true })
+  await clock.advance(2000)
+  expect(calls.profiles).toEqual(['Notebook Grid', 'Notebook Grid 18'])
+  calls.followed = '' // nothing changed since
+  await clock.advance(2000)
+  expect(calls.profiles.length).toEqual(2)
+  await run($, 'off')
+  const looks = calls.looks
+  await clock.advance(10000)
+  expect(calls.looks).toEqual(looks)
 })

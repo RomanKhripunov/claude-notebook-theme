@@ -1,9 +1,9 @@
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, Timer } from 'claude-code'
 
 const PROFILES: Record<string, string> = { grid: 'Notebook Grid', ruled: 'Notebook Ruled' }
 // Keep in step with notebook/config.py
-const SIZES = ['16', '20', '24', '28']
 const DEFAULT_SIZE = '20'
+const isSize = (word: string) => /^\d+$/.test(word) && Number(word) >= 10 && Number(word) <= 40
 
 type Window = { id: string; profile: string; tty: string }
 
@@ -16,6 +16,13 @@ async function findWindow($: EngineInterface): Promise<Window | undefined> {
   if (!(await $.env.get('CLAUDE_JOB_DIR'))) return undefined // not iTerm2 and not in the background
   const { exitCode, stdout } = await $.process.run(['python3', '-m', 'notebook.window'], { cwd: $.plugin.root })
   return exitCode === 0 ? (JSON.parse(stdout || 'null') ?? undefined) : undefined
+}
+
+// The text size the window shows now, Cmd +/- included
+async function currentSize($: EngineInterface, tty: string) {
+  const { exitCode, stdout } = await $.process.run(['python3', '-m', 'notebook.align', 'size', tty], { cwd: $.plugin.root })
+  const size = stdout.trim()
+  return exitCode === 0 && isSize(size) ? size : undefined
 }
 
 // iTerm2 switches the profile of one session on this escape sequence
@@ -46,6 +53,49 @@ async function unlight($: EngineInterface, shownIn: string | undefined) {
   return true
 }
 
+// What the window showed at the last look; the paper follows resizing and Cmd +/-
+type Watch = { timer?: Timer; busy?: boolean; grid: string; size: string }
+type Shown = { window: Window; style: string }
+
+const profileName = (style: string, size: string) =>
+  size === DEFAULT_SIZE ? PROFILES[style]! : `${PROFILES[style]} ${size}`
+
+function unwatch(watch: Watch) {
+  watch.timer?.cancel()
+  watch.timer = undefined
+}
+
+async function follow($: EngineInterface, watch: Watch, { window, style }: Shown) {
+  const saved = (await $.store.get('saved')) as Saved | undefined
+  const before = saved?.windows[window.id]
+  if (before === undefined) return unwatch(watch) // switched off elsewhere
+  const { exitCode, stdout } = await $.process.run(
+    ['python3', '-m', 'notebook.align', 'follow', style, before, window.tty || '-', watch.grid],
+    { cwd: $.plugin.root, timeoutMs: 30000 },
+  )
+  if (exitCode !== 0 || !stdout.trim()) return
+  const state = JSON.parse(stdout) as { grid: string; size: number; changed: boolean }
+  const size = String(state.size)
+  watch.grid = state.grid
+  if (!state.changed && size === watch.size) return
+  watch.size = size
+  await $.store.set('size', size)
+  await $.process.run(['sleep', '1']) // iTerm2 reloads the profile file
+  await setProfile($, profileName(style, size), window.tty)
+}
+
+function startWatch($: EngineInterface, watch: Watch, shown: Shown, size: string) {
+  unwatch(watch)
+  Object.assign(watch, { grid: '-', size, busy: false })
+  watch.timer = $.clock.every(2000, () => {
+    if (watch.busy) return
+    watch.busy = true
+    void follow($, watch, shown)
+      .catch(() => {}) // the window may be gone; the next look tries again
+      .finally(() => (watch.busy = false))
+  })
+}
+
 // Restores this window's profile and this session's theme
 async function leave($: EngineInterface, isExit: boolean) {
   const saved = (await $.store.get('saved')) as Saved | undefined
@@ -66,6 +116,7 @@ async function leave($: EngineInterface, isExit: boolean) {
 
 export const register: Register = on => {
   let isOn = false // in this session: the light theme paints a stripe behind messages
+  const watch: Watch = { grid: '-', size: DEFAULT_SIZE }
 
   // The person's messages drawn without a background, so the paper shows through
   on('ui.render', { component: 'UserMessage' }, async ($, e, next) => {
@@ -88,26 +139,44 @@ export const register: Register = on => {
   })
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'notebook', description: 'Exercise-book look: /notebook [grid|ruled] [16|20|24|28] | off' })
+    await $.command.register({
+      name: 'notebook',
+      description: 'Exercise-book look: /notebook [grid|ruled] [size] | off',
+      argumentHint: '[grid|ruled] [10-40] | off',
+    })
+    // A reload stops the timer: pick the window up again
+    const shown = (await $.store.get('saved')) as Saved | undefined
+    const window = shown ? await findWindow($) : undefined
+    const style = window ? ((await $.store.get(`style:${window.id}`)) as string | undefined) : undefined
+    if (window && style && shown?.windows[window.id] !== undefined) {
+      startWatch($, watch, { window, style }, ((await $.store.get('size')) as string | undefined) ?? DEFAULT_SIZE)
+    }
     return next(e)
   })
 
   on('command.run', { command: 'notebook' }, async ($, e) => {
     const words = (e.args ?? '').trim().split(/\s+/).filter(Boolean)
     if (words.length === 1 && words[0] === 'off') {
+      unwatch(watch)
+      const window = await findWindow($)
+      const shown = (await $.store.get('saved')) as Saved | undefined
+      if (window && shown?.windows[window.id] !== undefined) {
+        const size = await currentSize($, window.tty)
+        if (size) await $.store.set('size', size) // the next /notebook starts with it
+      }
       const left = await leave($, false)
       const reset = await unlight($, undefined)
       isOn = false
       $.ui.invalidate('ui.render') // rows already on screen
       return { text: left || reset ? 'Notebook is off.' : 'Notebook was not on.' }
     }
-    const size = words.find(word => SIZES.includes(word)) ?? DEFAULT_SIZE
-    const [style = 'grid', ...rest] = words.filter(word => !SIZES.includes(word))
+    const asked = words.find(isSize)
+    const [style = 'grid', ...rest] = words.filter(word => !isSize(word))
     const base = PROFILES[style]
-    if (!base || rest.length) return { text: 'Usage: /notebook [grid|ruled] [16|20|24|28] | off' }
-    const profile = size === DEFAULT_SIZE ? base : `${base} ${size}`
+    if (!base || rest.length) return { text: 'Usage: /notebook [grid|ruled] [10-40] | off' }
     const window = await findWindow($)
     if (!window) return { text: 'Notebook needs iTerm2.' }
+    unwatch(watch) // no looking while the profile is being switched
 
     const installed = await $.process.run([
       'sh', '-c', 'grep -q claude-notebook-ruled-28 "$HOME/Library/Application Support/iTerm2/DynamicProfiles/claude-notebook.json"',
@@ -123,6 +192,19 @@ export const register: Register = on => {
       await $.process.run(['sleep', '3']) // iTerm2 needs a moment to load new profiles
     }
 
+    // Without a size in the command, the text keeps the size it has
+    const isShown = ((await $.store.get('saved')) as Saved | undefined)?.windows[window.id] !== undefined
+    const size =
+      asked ??
+      (isShown ? await currentSize($, window.tty) : undefined) ??
+      ((await $.store.get('size')) as string | undefined) ??
+      DEFAULT_SIZE
+    await $.store.set('size', size)
+    const profile = size === DEFAULT_SIZE ? base : `${base} ${size}`
+    const ensured = await $.process.run(['python3', '-m', 'notebook.align', 'ensure', style, size], { cwd: $.plugin.root })
+    if (ensured.exitCode !== 0) return { text: `Profile failed: ${ensured.stderr}` }
+    if (ensured.stdout.trim()) await $.process.run(['sleep', '1']) // iTerm2 loads the new profile
+
     // Keep what was there before the first switch, so "off" returns to it
     const saved = ((await $.store.get('saved')) as Saved | undefined) ?? { windows: {} }
     // Anything but our own "light" is the person's choice, newer than what was saved
@@ -133,7 +215,7 @@ export const register: Register = on => {
     await setProfile($, profile, window.tty)
     // The window has its final height only now: move the lines under the text
     const align = await $.process.run(
-      ['python3', '-m', 'notebook.align', style, size, saved.windows[window.id]!],
+      ['python3', '-m', 'notebook.align', style, size, saved.windows[window.id]!, window.tty],
       { cwd: $.plugin.root, timeoutMs: 30000 },
     )
     // Misplaced lines are no reason to stop half-way: go on and say so
@@ -148,6 +230,8 @@ export const register: Register = on => {
       await $.process.run(['sleep', '1']) // the setting has to reach the file first
       await $.process.run(['python3', '-m', 'notebook.theme', saved.theme], { cwd: $.plugin.root })
     }
+    await $.store.set(`style:${window.id}`, style)
+    startWatch($, watch, { window, style }, size)
     isOn = true
     $.ui.invalidate('ui.render') // rows already on screen
     const key = await litKey($)
@@ -162,7 +246,10 @@ export const register: Register = on => {
   })
 
   on('session.end', async ($, e, next) => {
-    if (e.reason !== 'clear' && e.reason !== 'resume') await leave($, true)
+    if (e.reason !== 'clear' && e.reason !== 'resume') {
+      unwatch(watch)
+      await leave($, true)
+    }
     return next(e)
   })
 }
