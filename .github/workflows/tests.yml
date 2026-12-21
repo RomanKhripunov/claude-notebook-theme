@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   tests:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest  # tests stub everything macOS-specific; macOS runners queue for long
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
