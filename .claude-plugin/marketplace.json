@@ -1,0 +1,14 @@
+{
+  "name": "claude-notebook-theme",
+  "owner": {
+    "name": "claude-notebook-theme"
+  },
+  "plugins": [
+    {
+      "name": "notebook-theme",
+      "source": "./",
+      "description": "A school notebook look for Claude Code in iTerm2: paper, handwriting font, /notebook"
+    }
+  ],
+  "description": "A school notebook look for Claude Code in iTerm2: paper, handwriting font, /notebook"
+}

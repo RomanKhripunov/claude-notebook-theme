@@ -1,0 +1,92 @@
+# claude-notebook-theme
+
+Turns Claude Code into a page of a school exercise book: grid or ruled paper, blue ink and a handwriting font.
+It is for anyone who spends the day reading a terminal and would like it to look friendlier.
+
+![preview](docs/preview.png)
+
+*An illustration made with the plugin's font and paper, not a screenshot.*
+
+It is a Claude Code plugin (a "mod") for **iTerm2 on macOS**. One command switches the window on, one switches it back.
+
+## Requirements
+
+- macOS and [iTerm2](https://iterm2.com)
+- Claude Code with plugin mods (tested with 2.1.353)
+- [uv](https://docs.astral.sh/uv/) and `python3`
+
+## Install
+
+```sh
+claude plugin marketplace add RomanKhripunov/claude-notebook-theme
+claude plugin install notebook-theme@claude-notebook-theme
+```
+
+Then restart Claude Code (or run `/reload-plugins`).
+
+## Use
+
+| Command | Result |
+| --- | --- |
+| `/notebook` | grid paper |
+| `/notebook ruled` | ruled paper |
+| `/notebook ruled 24` | text size: 16, 20 (default), 24 or 28 pt |
+| `/notebook off` | back to how it was |
+
+Exiting Claude Code also restores the window's profile.
+
+## What it changes on your machine
+
+- On the first run, `uv` creates a Python environment in the plugin's folder and downloads `fonttools`
+  (and Python, if needed).
+- Installs the font to `~/Library/Fonts/NotebookMono-Regular.ttf`.
+- Adds iTerm2 dynamic profiles (`DynamicProfiles/claude-notebook.json`); your own profiles are not edited.
+- Keeps paper images in `~/Library/Application Support/claude-notebook/`.
+- Switches the running session to the `light` theme. Claude Code has no per-session theme,
+  so the previous value is written back to `~/.claude/settings.json` right away.
+- To find your window and fit the lines, it reads the list of running processes with their environment
+  (only terminal variables are used), the iTerm2 preferences and the height of its window. Nothing is sent anywhere.
+
+## Limitations
+
+- iTerm2 on macOS only. Other terminals are left untouched; tmux is not supported.
+- Lines are aligned when `/notebook` runs. After resizing the window or changing the font size
+  with Cmd +/-, run `/notebook` again (Cmd 0 restores the size).
+- Letters are stretched to one width, so the handwriting does not join everywhere.
+- Claude Code draws some rows itself (slash command and `!` command echoes), so they keep a pale stripe.
+- In a background session, the iTerm2 window you typed in last is switched.
+
+### Using it with your own changes
+
+Other plugins or a custom iTerm2 setup may overlap with this one, so check them together and adjust if needed.
+If another plugin already draws your messages, its look is kept. Plugins that change the theme,
+the iTerm2 profile or the same symbols may conflict.
+
+## Uninstall
+
+Run `/notebook off` in every window where it is on, then:
+
+```sh
+claude plugin uninstall notebook-theme@claude-notebook-theme
+claude plugin marketplace remove claude-notebook-theme
+rm ~/Library/Fonts/NotebookMono-Regular.ttf
+rm "$HOME/Library/Application Support/iTerm2/DynamicProfiles/claude-notebook.json"
+rm -r "$HOME/Library/Application Support/claude-notebook"
+```
+
+## Development
+
+```sh
+uv run pytest           # font, paper, profiles, line arithmetic
+claude plugin test .    # the plugin's commands and hooks
+```
+
+The tests do not cover how iTerm2 renders the result; check that by eye.
+
+- `hooks/register.tsx`: the `/notebook` command and drawing of your messages
+- `notebook/`: builds the font and paper, writes the profiles, aligns the lines
+
+## License
+
+Code: [MIT](LICENSE). The font is built from [Bad Script](https://github.com/alexeiva/badscript),
+licensed under the [SIL Open Font License](vendor/OFL.txt).
