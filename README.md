@@ -3,9 +3,9 @@
 Turns Claude Code into a page of a school exercise book: grid or ruled paper, blue ink and a handwriting font.
 It is for anyone who spends the day reading a terminal and would like it to look friendlier.
 
-![preview](docs/preview.png)
+![grid paper](docs/preview.png)
 
-*An illustration made with the plugin's font and paper, not a screenshot.*
+![ruled paper](docs/preview-ruled.png)
 
 It is a Claude Code plugin (a "mod") for **iTerm2 on macOS**. One command switches the window on, one switches it back.
 
@@ -30,9 +30,10 @@ Then restart Claude Code (or run `/reload-plugins`).
 | --- | --- |
 | `/notebook` | grid paper |
 | `/notebook ruled` | ruled paper |
-| `/notebook ruled 24` | text size: 16, 20 (default), 24 or 28 pt |
+| `/notebook ruled 24` | text size, 10 to 40 pt (default 20) |
 | `/notebook off` | back to how it was |
 
+Without a size, `/notebook` keeps the size you have, including a change made with Cmd +/-.
 Exiting Claude Code also restores the window's profile.
 
 ## What it changes on your machine
@@ -50,8 +51,9 @@ Exiting Claude Code also restores the window's profile.
 ## Limitations
 
 - iTerm2 on macOS only. Other terminals are left untouched; tmux is not supported.
-- Lines are aligned when `/notebook` runs. After resizing the window or changing the font size
-  with Cmd +/-, run `/notebook` again (Cmd 0 restores the size).
+- Text may not sit exactly on the lines. The paper is fitted again a few seconds after you resize the
+  window or change the font size with Cmd +/-.
+  Split panes, a tab bar or unusual margins can still leave the lines shifted.
 - Letters are stretched to one width, so the handwriting does not join everywhere.
 - Claude Code draws some rows itself (slash command and `!` command echoes), so they keep a pale stripe.
 - In a background session, the iTerm2 window you typed in last is switched.

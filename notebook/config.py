@@ -1,11 +1,11 @@
 """Shared sizes and colours: font, background and profile must agree."""
 UPM, ADVANCE, ASCENT, DESCENT = 1000, 500, 900, -350
 FONT_SIZE = 20                                       # pt, the default
-SIZES = (16, 20, 24, 28)                             # multiples of 4: cells are whole points
+SIZES = (16, 20, 24, 28)                             # installed up front; others are added when used
 
 
 def line_h(size: int) -> int:
-    return size * (ASCENT - DESCENT) // UPM
+    return -(-size * (ASCENT - DESCENT) // UPM)  # iTerm2 rounds the cell up
 
 
 # iTerm2 tiles from the bottom edge of the window; at a height of 2 + line_h*n + 2
@@ -13,9 +13,18 @@ def line_h(size: int) -> int:
 DROP = 1  # pt (2 px on Retina): the text stands a touch above the line, not on it
 
 
+def baseline(size: int) -> int:
+    """pt from the top of a row to the text baseline, as measured in iTerm2 for 18-23 pt.
+
+    iTerm2 keeps the descender, rounded to the nearest point, below the baseline.
+    Using the ascent instead puts the text on the line at sizes such as 18 or 21.
+    """
+    return line_h(size) - (size * -DESCENT + UPM // 2) // UPM
+
+
 def line_y(size: int) -> int:
     """pt from the top of the tile."""
-    return round(size * ASCENT / UPM) - 2 + DROP
+    return baseline(size) - 2 + DROP
 
 
 LINE_H = line_h(FONT_SIZE)                           # 25 pt

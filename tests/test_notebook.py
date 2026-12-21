@@ -103,9 +103,9 @@ def test_line_sits_under_text_baseline(size):
     """A 30-row iTerm2 window: the line must follow the baseline of every row."""
     margin, rows, line_h = 2, 30, c.line_h(size)
     height = margin * 2 + rows * line_h
-    baseline = margin + size * c.ASCENT // c.UPM
+    baseline = margin + c.baseline(size)
     line = (height % line_h + c.line_y(size)) % line_h
-    assert 0 <= line - baseline % line_h - c.DROP <= 1
+    assert line == (baseline + c.DROP) % line_h
 
 
 def test_glyphs_stay_inside_the_cell(built):
@@ -171,3 +171,61 @@ def test_figures_stand_on_the_line(built, digit):
 def test_marks_are_in_the_font(built, char):
     glyph = built["glyf"][built.getBestCmap()[ord(char)]]
     assert glyph.numberOfContours > 0 and c.DESCENT <= glyph.yMin < glyph.yMax <= c.ASCENT
+
+
+def test_a_window_without_a_title_bar_is_measured():
+    assert align.fills_window(540, 21, 20)  # 11 pt left over
+    assert not align.fills_window(2 + 25 * 21 + 2 + 28, 21, 20)  # a title bar
+    assert align.offset(20, 540) == 5 + c.DROP
+
+
+@pytest.mark.parametrize("size", range(10, 41))
+def test_font_size_is_read_back_from_the_cell(size):
+    assert align.font_size(49, 49 * c.line_h(size) * 2, 2) == size
+
+
+def test_a_new_size_gets_its_own_profile(tmp_path):
+    installer.install(tmp_path)
+    assert align.ensure(tmp_path, "grid", 18)
+    assert not align.ensure(tmp_path, "grid", 18)
+    assert align.apply(tmp_path, "grid", 18, 622)
+    installer.uninstall(tmp_path)
+    assert not (tmp_path / "Library/Application Support/claude-notebook").exists()
+
+
+@pytest.mark.parametrize("argv", [["size"], ["grid", "20", "Default"]])
+def test_align_accepts_a_missing_tty(monkeypatch, argv):
+    from notebook import align
+
+    seen = []
+    monkeypatch.setattr(align, "terminal", lambda tty: seen.append(tty) or (30, 750))
+    monkeypatch.setattr(align, "screen_scale", lambda: 1.0)
+    monkeypatch.setattr(align, "window_height", lambda: 754)
+    monkeypatch.setattr(align, "is_free_height", lambda name: True)
+    monkeypatch.setattr(align, "apply", lambda *args: False)
+    align.main(list(argv))
+    assert seen in ([""], [])
+
+
+def test_follow_realigns_only_when_the_window_changed(monkeypatch, tmp_path):
+    from notebook import align
+
+    calls = []
+    monkeypatch.setattr(align, "terminal", lambda tty: (30, 1380))  # 18 pt on a 2x screen
+    monkeypatch.setattr(align, "screen_scale", lambda: 2.0)
+    monkeypatch.setattr(align, "ensure", lambda home, style, size: calls.append(size))
+    monkeypatch.setattr(align, "realign", lambda *args: True)
+    assert align.follow(tmp_path, "grid", "Default", "", "30x1500") == {"grid": "30x1380", "size": 18, "changed": True}
+    assert align.follow(tmp_path, "grid", "Default", "", "30x1380") is None
+    assert calls == [18]
+
+
+@pytest.mark.parametrize("size, measured", [(18, 17), (20, 18), (21, 20), (22, 20), (23, 21)])
+def test_baseline_matches_screenshots(size, measured):
+    assert c.baseline(size) == measured
+
+
+@pytest.mark.parametrize("size", range(10, 41))
+def test_tile_is_not_shrunk_by_iterm(size):
+    assert background.width_pt(size) * c.SCALE <= 10240
+    assert background.width_pt(size) % c.line_h(size) == 0
