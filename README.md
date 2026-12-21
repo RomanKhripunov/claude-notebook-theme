@@ -34,7 +34,7 @@ Then restart Claude Code (or run `/reload-plugins`).
 | `/notebook off` | back to how it was |
 
 Without a size, `/notebook` keeps the size you have, including a change made with Cmd +/-.
-Exiting Claude Code also restores the window's profile.
+Exiting Claude Code also restores the window's profile, even if it is killed: a small background shell waits for it to end and switches the profile back.
 
 ## What it changes on your machine
 

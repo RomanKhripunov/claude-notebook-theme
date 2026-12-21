@@ -10,7 +10,7 @@ function engine(on: any, env: Record<string, string>) {
   on('config.list', () => ({ value: [{ key: 'theme', value: 'dark' }] }))
   on('config.set', (_: any, e: any) => (calls.themes.push(e.value), { value: e.value }))
   on('process.run', (_: any, e: any) => {
-    if (e.argv[3] === 'sh') calls.profiles.push(e.argv[4])
+    if (e.argv[3] === 'sh' && e.argv[2].startsWith('printf')) calls.profiles.push(e.argv[4]) // not the helpers
     if (e.argv[2] === 'notebook.window') {
       const stdout = JSON.stringify({ id: calls.window, profile: 'Hotkey', tty: 'ttys000' })
       return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }

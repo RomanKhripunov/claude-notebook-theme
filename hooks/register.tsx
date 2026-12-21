@@ -7,11 +7,18 @@ const isSize = (word: string) => /^\d+$/.test(word) && Number(word) >= 10 && Num
 
 type Window = { id: string; profile: string; tty: string }
 
+// Looked up while Claude Code is alive: at exit its parent may be gone already and `ps` has no answer
+let ownTty: string | undefined
+
 // The iTerm2 window the person sees. An empty tty means this process's own terminal
 async function findWindow($: EngineInterface): Promise<Window | undefined> {
   if ((await $.env.get('TERM_PROGRAM')) === 'iTerm.app') {
     const id = (await $.env.get('ITERM_SESSION_ID')) ?? ''
-    return { id, profile: (await $.env.get('ITERM_PROFILE')) ?? 'Default', tty: '' }
+    if (!ownTty) {
+      const { exitCode, stdout } = await $.process.run(['sh', '-c', "ps -o tty= -p $PPID | tr -d ' '"])
+      ownTty = exitCode === 0 && /^ttys\d+$/.test(stdout.trim()) ? stdout.trim() : undefined
+    }
+    return { id, profile: (await $.env.get('ITERM_PROFILE')) ?? 'Default', tty: ownTty ?? '' }
   }
   if (!(await $.env.get('CLAUDE_JOB_DIR'))) return undefined // not iTerm2 and not in the background
   const { exitCode, stdout } = await $.process.run(['python3', '-m', 'notebook.window'], { cwd: $.plugin.root })
@@ -30,6 +37,23 @@ async function setProfile($: EngineInterface, profile: string, tty: string) {
   const script = `printf '\\033]1337;SetProfile=%s\\a' "$1" > "/dev/\${2:-$(ps -o tty= -p $PPID | tr -d ' ')}"`
   const { exitCode, stderr } = await $.process.run(['sh', '-c', script, 'sh', profile, tty])
   if (exitCode !== 0) throw new Error(stderr)
+}
+
+// Claude Code can be stopped without running its exit hooks (killed, Ctrl+C pressed again and again).
+// A tiny shell waits for it to end and puts the profile back; "off" and a clean exit call it off.
+const RESTORE = '"${TMPDIR:-/tmp}/notebook-theme-restore-$PPID"'
+
+async function arm($: EngineInterface, profile: string, tty: string) {
+  const script = `pid=$PPID; tty=\${3:-$(ps -o tty= -p $pid | tr -d ' ')}; file=${RESTORE}
+printf '%s\\n%s\\n' "$1" "$tty" > "$file"
+nohup sh -c 'while kill -0 "$0" 2>/dev/null; do sleep 1; done; sleep 1
+  [ -f "$1" ] || exit 0; { read -r profile; read -r tty; } < "$1"; rm -f "$1"
+  printf "\\033]1337;SetProfile=%s\\a" "$profile" > "/dev/$tty"' "$pid" "$file" > /dev/null 2>&1 &`
+  await $.process.run(['sh', '-c', script, 'sh', profile, '', tty])
+}
+
+async function disarm($: EngineInterface) {
+  await $.process.run(['sh', '-c', `rm -f ${RESTORE}`])
 }
 
 // Shared by all sessions: the theme is global, the profile belongs to a window
@@ -108,7 +132,12 @@ async function leave($: EngineInterface, isExit: boolean) {
   const { [id]: _, ...windows } = saved.windows
   const isLast = Object.keys(windows).length === 0
   if (!isExit && saved.theme) await $.config.set({ key: 'theme', value: saved.theme })
-  await setProfile($, profile, window.tty)
+  try {
+    await setProfile($, profile, window.tty)
+    await disarm($)
+  } catch (error) {
+    if (!isExit) throw error // on exit the window is going away: the shell left behind tries again
+  }
   if (isLast) await $.store.delete('saved')
   else await $.store.set('saved', { ...saved, windows })
   return true
@@ -213,6 +242,7 @@ export const register: Register = on => {
     saved.windows[window.id] ??= window.profile
     await $.store.set('saved', saved)
     await setProfile($, profile, window.tty)
+    await arm($, saved.windows[window.id]!, window.tty)
     // The window has its final height only now: move the lines under the text
     const align = await $.process.run(
       ['python3', '-m', 'notebook.align', style, size, saved.windows[window.id]!, window.tty],
