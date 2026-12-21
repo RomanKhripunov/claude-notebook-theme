@@ -3,7 +3,9 @@
 Turns Claude Code into a page of a school exercise book: grid or ruled paper, blue ink and a handwriting font.
 It is for anyone who spends the day reading a terminal and would like it to look friendlier.
 
-![preview](docs/preview.png)
+![grid paper](docs/preview.png)
+
+![ruled paper](docs/preview-ruled.png)
 
 It is a Claude Code plugin (a "mod") for **iTerm2 on macOS**. One command switches the window on, one switches it back.
 
