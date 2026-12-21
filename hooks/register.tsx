@@ -278,7 +278,12 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     if (e.reason !== 'clear' && e.reason !== 'resume') {
       unwatch(watch)
-      await leave($, true)
+      // A background session is stopped from the agent list (Ctrl+X twice): the window may still
+      // show other sessions, so only this session's mark goes; the look ends with /notebook off
+      // or with the window
+      const own = await litKey($)
+      if (own) await $.store.delete(own)
+      else await leave($, true)
     }
     return next(e)
   })

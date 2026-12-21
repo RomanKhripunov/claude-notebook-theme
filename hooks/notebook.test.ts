@@ -141,3 +141,12 @@ test('the paper follows Cmd +/- until the notebook is off', async ($, on) => {
   await clock.advance(10000)
   expect(calls.looks).toEqual(looks)
 })
+
+test('stopping a background session leaves the window as it is', async ($, on) => {
+  const calls = engine(on, { CLAUDE_JOB_DIR: '/tmp/job' })
+  on('session.end', () => ({ sessionId: 'test' }))
+  await run($, '')
+  await $.session.end({ reason: 'other' } as any)
+  expect(calls.themes).toEqual(['light'])
+  expect(calls.profiles).toEqual(['Notebook Grid'])
+})
