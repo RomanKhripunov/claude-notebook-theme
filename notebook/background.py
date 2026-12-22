@@ -11,6 +11,7 @@ from . import config as c
 # iTerm2 shrinks a wider picture, and then the squares no longer match the rows
 # iTerm2 maps one picture pixel to one screen pixel, so the picture is drawn for the display's scale
 def max_width_px(scale: int) -> int:
+    # measured on a 2560 px wide 1x display: iTerm2 shrinks anything wider than about 3900 px
     return 10240 if scale >= 2 else 3800
 
 

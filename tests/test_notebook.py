@@ -238,3 +238,26 @@ def test_tile_for_a_plain_display_is_one_pixel_per_point(size):
     w, h = struct.unpack(">II", data[16:24])
     assert (w, h) == (background.width_pt(size, 1), c.line_h(size))
     assert w <= 3800 and w % c.line_h(size) == 0
+
+
+
+def test_apply_draws_the_tile_for_the_display_scale(tmp_path):
+    from notebook import align, installer
+
+    installer.install(tmp_path)
+    align.ensure(tmp_path, "grid", 18)
+    assert align.apply(tmp_path, "grid", 18, 622, 1)
+    tile = tmp_path / "Library/Application Support/claude-notebook" / f"grid-18-x1-y{align.offset(18, 622)}.png"
+    w, h = struct.unpack(">II", tile.read_bytes()[16:24])
+    assert (w, h) == (background.width_pt(18, 1), c.line_h(18))
+
+
+def test_realign_passes_the_scale_of_the_display(monkeypatch, tmp_path):
+    from notebook import align
+
+    seen = []
+    monkeypatch.setattr(align, "window_height", lambda: None)
+    monkeypatch.setattr(align, "screen_scale", lambda: 1.0)
+    monkeypatch.setattr(align, "apply", lambda *args: seen.append(args[-1]) or True)
+    align.realign(tmp_path, "grid", 18, "Default", "")
+    assert seen == [1]
