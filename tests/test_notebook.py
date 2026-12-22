@@ -229,3 +229,12 @@ def test_baseline_matches_screenshots(size, measured):
 def test_tile_is_not_shrunk_by_iterm(size):
     assert background.width_pt(size) * c.SCALE <= 10240
     assert background.width_pt(size) % c.line_h(size) == 0
+
+
+@pytest.mark.parametrize("size", range(10, 41))
+def test_tile_for_a_plain_display_is_one_pixel_per_point(size):
+    # iTerm2 draws one picture pixel per screen pixel, so a 1x display needs a 1x picture
+    data = background.png("grid", size, None, 1)
+    w, h = struct.unpack(">II", data[16:24])
+    assert (w, h) == (background.width_pt(size, 1), c.line_h(size))
+    assert w <= 3800 and w % c.line_h(size) == 0

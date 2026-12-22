@@ -64,9 +64,29 @@ def font_size(rows: int, pixels: int, scale: float) -> int | None:
     return int(pixels / rows / scale) * c.UPM // (c.ASCENT - c.DESCENT)
 
 
+SCALE_JS = """ObjC.import("AppKit"); ObjC.import("CoreGraphics");
+function scaleAt(x, y) {  // y counted from the top of the main screen, as windows report it
+  const top = $.NSScreen.screens.objectAtIndex(0).frame.size.height;
+  for (let i = 0; i < $.NSScreen.screens.count; i++) {
+    const s = $.NSScreen.screens.objectAtIndex(i), f = s.frame;
+    if (x >= f.origin.x && x < f.origin.x + f.size.width &&
+        top - y >= f.origin.y && top - y < f.origin.y + f.size.height) return s.backingScaleFactor;
+  }
+  return $.NSScreen.mainScreen.backingScaleFactor;
+}
+function list(option) {
+  return ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(option, 0)))
+    .filter(w => w.kCGWindowOwnerName == "iTerm2" && w.kCGWindowBounds.Height > 100);
+}
+const w = list(1)[0] || list(0)[0];
+w ? scaleAt(w.kCGWindowBounds.X + w.kCGWindowBounds.Width / 2, w.kCGWindowBounds.Y + w.kCGWindowBounds.Height / 2)
+  : $.NSScreen.mainScreen.backingScaleFactor
+"""
+
+
 def screen_scale() -> float:
-    js = 'ObjC.import("AppKit"); $.NSScreen.mainScreen.backingScaleFactor'
-    return float(subprocess.run(["osascript", "-l", "JavaScript", "-e", js],
+    """Scale of the display that shows the terminal (it may not be the one with the menu bar)."""
+    return float(subprocess.run(["osascript", "-l", "JavaScript", "-e", SCALE_JS],
                                 capture_output=True, text=True, check=True).stdout)
 
 
@@ -89,14 +109,14 @@ def window_height() -> int | None:
     return round(float(out)) if out else None
 
 
-def apply(home: Path, style: str, size: int, height: int | None) -> bool:
+def apply(home: Path, style: str, size: int, height: int | None, scale: int = c.SCALE) -> bool:
     """Writes the shifted tile and points the profile at it. True if the profile changed."""
     data = home / "Library/Application Support/claude-notebook"
     path = home / "Library/Application Support/iTerm2/DynamicProfiles/claude-notebook.json"
     line = c.line_y(size) if height is None else offset(size, height)
-    image = data / f"{style}-{size}-y{line}.png"
-    if not background.fits(image, size):
-        image.write_bytes(background.png(style, size, line))
+    image = data / (f"{style}-{size}-y{line}.png" if scale == c.SCALE else f"{style}-{size}-x{scale}-y{line}.png")
+    if not background.fits(image, size, scale):
+        image.write_bytes(background.png(style, size, line, scale))
     doc = json.loads(path.read_text(encoding="utf-8"))
     entry = next(p for p in doc["Profiles"] if p["Guid"] == profile.guid(style, size))
     if entry["Background Image Location"] == str(image):
@@ -110,7 +130,7 @@ def realign(home: Path, style: str, size: int, window_profile: str, tty: str) ->
     height = window_height()
     if height and not is_free_height(window_profile) and not fills_window(height, terminal(tty)[0], size):
         height = None
-    return apply(home, style, size, height)
+    return apply(home, style, size, height, max(1, round(screen_scale())))
 
 
 def follow(home: Path, style: str, window_profile: str, tty: str, previous: str) -> dict | None:
